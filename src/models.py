@@ -30,6 +30,7 @@ CityLiteral = Literal[
     "Bursa",
     "İstanbul Anadolu Yakası",
     "Sakarya",
+    "Deplasman",
 ]
 
 
@@ -40,28 +41,28 @@ class RawEventItem(BaseModel):
         description="Etkinliğin tam ve net adı (ör. 'Fenerbahçe Beko - Anadolu Efes Basketbol Maçı')."
     )
     date: str = Field(
-        description="Etkinlik tarihi, kesinlikle YYYY-AA-GG (ISO 8601) biçiminde."
+        description="Etkinlik tarihi, kesinlikle YYYY-AA-GG (ISO 8601) biçiminde. Çok günlük etkinliklerde başlangıç tarihini yaz."
     )
     time: str = Field(
-        description="Etkinlik başlangıç saati, kesinlikle SS:DD (24 saat) biçiminde (ör. '20:00'). Saati bilinmeyen etkinlikleri ekleme."
+        description="Başlangıç saati (ör. '20:00', '19:00-22:00' veya tüm gün süren sempozyum/fuarlar için 'Gün boyu')."
     )
     city: CityLiteral = Field(
-        description="Etkinliğin yapıldığı bölge: 'Kocaeli', 'Bursa', 'İstanbul Anadolu Yakası' veya 'Sakarya'."
+        description="Etkinlik bölgesi: 'Kocaeli', 'Bursa', 'İstanbul Anadolu Yakası', 'Sakarya' veya yalnızca Fenerbahçe/Kocaelispor/Sakaryaspor/Bursaspor deplasman maçları için 'Deplasman'."
     )
     venue: str = Field(
-        description="Etkinliğin yapılacağı mekân, salon, stadyum veya üniversite kampüsü (ilçe bilgisiyle)."
+        description="Etkinliğin yapılacağı mekân, salon, stadyum veya üniversite kampüsü (ilçe veya deplasman şehir bilgisiyle)."
     )
     category: CategoryLiteral = Field(
         description="Etkinlik dalı: yalnızca tanımlı 7 kategoriden biri."
     )
     summary: str = Field(
-        description="Etkinlik hakkında Türkçe, 1-2 cümlelik kısa ve bilgilendirici detay (branş, kadın/erkek kategorisi, konuşmacı, sanatçı, bilet/ücretsiz giriş bilgisi vb.)."
+        description="Etkinlik hakkında Türkçe, 1-2 cümlelik kısa ve bilgilendirici detay (branş, kadın/erkek kategorisi, konuşmacı, sanatçı, bilet/ücretsiz giriş veya yayın bilgisi vb.)."
     )
     source_name: str = Field(
         description="Kaynak platform veya kurum adı (ör. 'Biletix', 'Fenerbahçe SK', 'Kocaeli Şehir Tiyatroları')."
     )
     source_url: str = Field(
-        description="Etkinliğe veya bilet/duyuru sayfasına giden doğrudan ve geçerli https:// bağlantısı."
+        description="Verilen doğrulanmış kaynak listesinden seçilen doğrudan https:// bağlantısı."
     )
 
 

@@ -141,6 +141,12 @@ def run_pipeline(args: argparse.Namespace) -> int:
         logger.info("--dry-run etkin olduğu için e-posta gönderimi atlandı.")
         return 0
 
+    if context.total_events == 0:
+        raise RuntimeError(
+            "Doğrulanmış etkinlik sayısı 0 olduğu için boş bülten e-postası gönderilmedi. "
+            "Lütfen yukarıdaki Gemini tarama ve doğrulama loglarını inceleyin."
+        )
+
     send_bulletin_email(
         smtp_server=settings.smtp_server,
         smtp_port=settings.smtp_port,

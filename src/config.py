@@ -23,6 +23,10 @@ TARGET_CITIES: tuple[str, ...] = (
     "Sakarya",
 )
 
+# Takip edilen kulüplerin deplasman maçları için izin verilen ek etiket
+AWAY_CITY_LABEL = "Deplasman"
+ALLOWED_CITIES: tuple[str, ...] = TARGET_CITIES + (AWAY_CITY_LABEL,)
+
 # Kanonik etkinlik dalları (2. Bölüm sıralaması)
 CANONICAL_CATEGORIES: tuple[str, ...] = (
     "Spor",

@@ -11,6 +11,8 @@ from urllib.parse import urlparse
 import httpx
 
 from src.config import (
+    ALLOWED_CITIES,
+    AWAY_CITY_LABEL,
     CANONICAL_CATEGORIES,
     CATEGORY_META,
     TARGET_CITIES,
@@ -27,7 +29,23 @@ from src.models import (
 
 logger = logging.getLogger(__name__)
 
-_TIME_RE = re.compile(r"^([01]?\d|2[0-3])[:.]([0-5]\d)$")
+_TIME_RANGE_RE = re.compile(
+    r"^([01]?\d|2[0-3])[:.]([0-5]\d)(?:\s*[-–—]\s*([01]?\d|2[0-3])[:.]([0-5]\d))?$"
+)
+_FULL_DAY_KEYWORDS = (
+    "gün boyu",
+    "tüm gün",
+    "programda",
+    "all day",
+    "hafta boyu",
+)
+_TRACKED_TEAMS_KEYWORDS = (
+    "fenerbahçe",
+    "fenerbahce",
+    "kocaelispor",
+    "sakaryaspor",
+    "bursaspor",
+)
 _PLACEHOLDER_DOMAINS = {
     "example.com",
     "example.org",
@@ -42,12 +60,20 @@ _CITY_ALIASES: dict[str, str] = {
     "kocaeli": "Kocaeli",
     "izmit": "Kocaeli",
     "gebze": "Kocaeli",
+    "çayırova": "Kocaeli",
+    "darıca": "Kocaeli",
+    "gölcük": "Kocaeli",
+    "körfez": "Kocaeli",
     "bursa": "Bursa",
     "nilüfer": "Bursa",
     "osmangazi": "Bursa",
+    "yıldırım": "Bursa",
+    "mudanya": "Bursa",
+    "inegöl": "Bursa",
     "sakarya": "Sakarya",
     "adapazarı": "Sakarya",
     "serdivan": "Sakarya",
+    "erenler": "Sakarya",
     "istanbul anadolu yakası": "İstanbul Anadolu Yakası",
     "istanbul anadolu": "İstanbul Anadolu Yakası",
     "anadolu yakası": "İstanbul Anadolu Yakası",
@@ -61,6 +87,9 @@ _CITY_ALIASES: dict[str, str] = {
     "beykoz": "İstanbul Anadolu Yakası",
     "tuzla": "İstanbul Anadolu Yakası",
     "bostancı": "İstanbul Anadolu Yakası",
+    "çekmeköy": "İstanbul Anadolu Yakası",
+    "sancaktepe": "İstanbul Anadolu Yakası",
+    "deplasman": AWAY_CITY_LABEL,
 }
 
 _CATEGORY_ALIASES: dict[str, str] = {
@@ -124,13 +153,36 @@ def parse_event_date(raw_date: str) -> date | None:
 
 
 def parse_event_time(raw_time: str) -> str | None:
-    """SS:DD biçimindeki saati doğrular ve normalize eder."""
-    cleaned = raw_time.strip()
-    match = _TIME_RE.match(cleaned)
-    if not match:
+    """SS:DD, saat aralığı (19:00–22:00) veya 'Gün boyu' biçimindeki saati doğrular."""
+    cleaned = " ".join(raw_time.strip().split())
+    if not cleaned:
         return None
-    hour, minute = int(match.group(1)), int(match.group(2))
-    return f"{hour:02d}:{minute:02d}"
+    lowered = _turkish_lower(cleaned)
+    for kw in _FULL_DAY_KEYWORDS:
+        if kw in lowered:
+            return "Gün boyu"
+
+    match = _TIME_RANGE_RE.match(cleaned)
+    if match:
+        h1, m1 = int(match.group(1)), int(match.group(2))
+        if match.group(3) is not None and match.group(4) is not None:
+            h2, m2 = int(match.group(3)), int(match.group(4))
+            return f"{h1:02d}:{m1:02d}–{h2:02d}:{m2:02d}"
+        return f"{h1:02d}:{m1:02d}"
+
+    # Metin içinde saat geçiyorsa (ör. 'Saat 20:00') ilk SS:DD değerini ayıkla
+    embedded = re.search(r"\b([01]?\d|2[0-3])[:.]([0-5]\d)\b", cleaned)
+    if embedded:
+        return f"{int(embedded.group(1)):02d}:{int(embedded.group(2)):02d}"
+
+    return None
+
+
+def _time_sort_key(time_str: str) -> str:
+    """Sıralama için 'Gün boyu' kayıtlarını günün başına, saatleri kronolojik sıraya koyar."""
+    if time_str == "Gün boyu":
+        return "00:00"
+    return time_str[:5]
 
 
 def is_valid_source_url(raw_url: str) -> bool:
@@ -227,9 +279,19 @@ def validate_and_deduplicate(
                 continue
 
             city = normalize_city(item.city, venue)
-            if city is None or city not in TARGET_CITIES:
+            if city is None:
+                # Takip edilen kulüplerin deplasman maçlarına izin ver
+                combined_text = _turkish_lower(f"{title} {summary} {venue}")
+                if any(team in combined_text for team in _TRACKED_TEAMS_KEYWORDS):
+                    city = AWAY_CITY_LABEL
+            if city is None or city not in ALLOWED_CITIES:
                 dropped["hedef_bolge_disi"] += 1
                 continue
+            if city == AWAY_CITY_LABEL:
+                combined_text = _turkish_lower(f"{title} {summary} {venue}")
+                if not any(team in combined_text for team in _TRACKED_TEAMS_KEYWORDS):
+                    dropped["hedef_bolge_disi"] += 1
+                    continue
 
             category = normalize_category(item.category)
             if category is None:
@@ -271,7 +333,9 @@ def validate_and_deduplicate(
     if dropped:
         logger.info("Filtrelenen ham kayıt özeti: %s", dict(dropped))
 
-    validated.sort(key=lambda e: (e.event_date, e.time, e.city, _turkish_lower(e.title)))
+    validated.sort(
+        key=lambda e: (e.event_date, _time_sort_key(e.time), e.city, _turkish_lower(e.title))
+    )
     return validated
 
 
@@ -296,7 +360,7 @@ def build_bulletin_context(
     for d in sorted(events_by_date.keys()):
         day_events = sorted(
             events_by_date[d],
-            key=lambda e: (e.time, e.city, _turkish_lower(e.title)),
+            key=lambda e: (_time_sort_key(e.time), e.city, _turkish_lower(e.title)),
         )
         by_date.append(
             DateGroup(
@@ -316,7 +380,7 @@ def build_bulletin_context(
     for cat_name in CANONICAL_CATEGORIES:
         cat_events = sorted(
             events_by_cat.get(cat_name, []),
-            key=lambda e: (e.event_date, e.time, e.city, _turkish_lower(e.title)),
+            key=lambda e: (e.event_date, _time_sort_key(e.time), e.city, _turkish_lower(e.title)),
         )
         meta = CATEGORY_META[cat_name]
         by_category.append(
