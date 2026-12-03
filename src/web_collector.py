@@ -3,8 +3,8 @@
 Google AI Studio Ücretsiz Katmanında (Free Tier) `google_search` aracı kapalı
 olduğundan, bu modül güncel etkinlik verilerini ücretsiz arama motorları ve
 doğrudan kamuya açık etkinlik/fikstür sayfalarından toplar; sayfa içindeki
-tekil etkinlik bağlantılarını (<a href>), JSON-LD ve gömülü JSON bloklarını
-ayıklayarak yalnızca yapılandırılmış JSON çıkarımı için Free Tier Gemini'ye verir.
+tekil etkinlik bağlantılarını (<a href>), JSON-LD bloklarını ve gün numaraları
+korunmuş fikstür metinlerini adil karakter bütçesiyle Free Tier Gemini'ye verir.
 """
 
 from __future__ import annotations
@@ -34,26 +34,33 @@ _USER_AGENT = (
 
 _PRIORITY_DOMAINS: tuple[str, ...] = (
     "fenerbahce.org",
-    "biletinial.com",
-    "biletino.com",
-    "dasdas.com.tr",
-    "sureyyaoperasi.kadikoy.bel.tr",
-    "sinematek.kadikoy.bel.tr",
-    "tiyatrolar.com.tr",
+    "kocaelispor.com.tr",
+    "bursaspor.org.tr",
+    "sporradar.com",
+    "mackolik.com",
+    "fanatik.com.tr",
     "tff.org",
     "tbf.org.tr",
     "tvf.org.tr",
     "ttf.org.tr",
     "taf.org.tr",
-    "bubilet.com.tr",
+    "biletinial.com",
     "biletix.com",
+    "bubilet.com.tr",
     "mobilet.com",
     "passo.com.tr",
     "iticket.com.tr",
+    "biletino.com",
+    "dasdas.com.tr",
+    "sureyyaoperasi.kadikoy.bel.tr",
+    "sinematek.kadikoy.bel.tr",
+    "kultursanat.kocaeli.bel.tr",
+    "tiyatrolar.com.tr",
     "kadikoy.bel.tr",
     "atasehir.bel.tr",
     "kocaeli.bel.tr",
     "bursa.bel.tr",
+    "btm.bursa.bel.tr",
     "nilufer.bel.tr",
     "sakarya.bel.tr",
     "kocaeli.edu.tr",
@@ -62,10 +69,21 @@ _PRIORITY_DOMAINS: tuple[str, ...] = (
     "marmara.edu.tr",
     "bilisimvadisi.com.tr",
     "kocaelibilimmerkezi.com",
-    "bursabtm.org",
     "trtspor.com.tr",
-    "mackolik.com",
     "tofasspor.com",
+)
+
+# Doğrudan HTTP çekiminde giriş duvarı / boş kabuk döndüren sosyal medya alan adları
+_SKIP_FETCH_DOMAINS: tuple[str, ...] = (
+    "instagram.com",
+    "facebook.com",
+    "tiktok.com",
+    "x.com",
+    "twitter.com",
+    "youtube.com",
+    "youtu.be",
+    "linkedin.com",
+    "scribd.com",
 )
 
 _SKIP_EXTENSIONS = (
@@ -187,7 +205,7 @@ def _search_ddgs(query: str, max_results: int = 8) -> list[dict[str, str]]:
 
 
 def _extract_json_ld_events(soup: BeautifulSoup) -> list[dict[str, Any]]:
-    """Sayfadaki schema.org/Event JSON-LD bloklarını ayıklar."""
+    """Sayfadaki schema.org/Event JSON-LD bloklarını kompakt biçimde ayıklar."""
     found: list[dict[str, Any]] = []
 
     def walk(node: Any) -> None:
@@ -206,7 +224,7 @@ def _extract_json_ld_events(soup: BeautifulSoup) -> list[dict[str, Any]]:
                     if isinstance(addr, dict):
                         addr_txt = " ".join(
                             str(addr.get(k, ""))
-                            for k in ("addressLocality", "addressRegion", "streetAddress")
+                            for k in ("addressLocality", "addressRegion")
                             if addr.get(k)
                         )
                     elif isinstance(addr, str):
@@ -221,10 +239,8 @@ def _extract_json_ld_events(soup: BeautifulSoup) -> list[dict[str, Any]]:
                     {
                         "name": str(node.get("name", "")).strip(),
                         "startDate": str(node.get("startDate", "")).strip(),
-                        "endDate": str(node.get("endDate", "")).strip(),
                         "location": loc_name,
                         "url": str(node.get("url", "")).strip(),
-                        "description": str(node.get("description", ""))[:240].strip(),
                     }
                 )
             for val in node.values():
@@ -241,7 +257,7 @@ def _extract_json_ld_events(soup: BeautifulSoup) -> list[dict[str, Any]]:
         except Exception:
             continue
 
-    return found[:40]
+    return found[:35]
 
 
 def _extract_event_cards(soup: BeautifulSoup, base_url: str, max_cards: int = 45) -> list[str]:
@@ -264,19 +280,16 @@ def _extract_event_cards(soup: BeautifulSoup, base_url: str, max_cards: int = 45
         if abs_url == base_clean or abs_url in seen_urls:
             continue
 
-        # Kart kapsayıcısındaki (li/article/div) özet metni al
         parent = a.find_parent(["li", "article"]) or a.find_parent("div")
         text_source = parent if parent is not None else a
         raw_parts = [" ".join(s.split()) for s in text_source.stripped_strings if s.strip()]
         card_text = " | ".join(raw_parts)
 
-        # Çok kısa veya aşırı dev (sayfanın tamamını saran) kapsayıcıları atla
         if len(card_text) < 12 or len(card_text) > 420:
             card_text = " ".join(a.get_text(" ", strip=True).split())
             if len(card_text) < 10 or len(card_text) > 260:
                 continue
 
-        # Yalnızca etkinlik bağlantısına benzeyen veya içinde ay/tarih geçen kartları al
         is_event_link = any(hint in abs_url.lower() for hint in _EVENT_LINK_HINTS)
         has_date_hint = bool(
             _MONTH_PATTERN.search(card_text)
@@ -287,31 +300,47 @@ def _extract_event_cards(soup: BeautifulSoup, base_url: str, max_cards: int = 45
             continue
 
         seen_urls.add(abs_url)
-        cards.append(f"- {abs_url} ==> {card_text[:260]}")
+        cards.append(f"- {abs_url} ==> {card_text[:240]}")
         if len(cards) >= max_cards:
             break
 
     return cards
 
 
-def _extract_clean_text(soup: BeautifulSoup, max_chars: int = 6500) -> str:
-    """HTML sayfasından menü/script gürültüsünü temizleyip okunabilir metni döndürür."""
+def _extract_clean_text(soup: BeautifulSoup, max_chars: int = 8000) -> str:
+    """HTML sayfasından menü/script gürültüsünü temizler; 1-2 haneli gün numaralarını korur!"""
     for tag in soup(["script", "style", "noscript", "svg", "iframe", "header", "footer", "nav"]):
         tag.decompose()
     raw_text = soup.get_text(separator="\n")
-    lines = [" ".join(line.split()) for line in raw_text.splitlines()]
-    non_empty = [line for line in lines if len(line) >= 3]
-    text = "\n".join(non_empty)
+    lines: list[str] = []
+    for line in raw_text.splitlines():
+        cleaned = " ".join(line.split())
+        if not cleaned:
+            continue
+        # 1-2 haneli gün numaralarını (ör. '6', '06', '13', '20') mutlaka koru;
+        # yalnızca tek noktalama işareti gibi anlamsız karakterleri at
+        if len(cleaned) >= 2 or cleaned.isdigit():
+            lines.append(cleaned)
+    text = "\n".join(lines)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text[:max_chars]
+
+
+def _should_skip_fetch(url: str) -> bool:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    if any(host == d or host.endswith(f".{d}") for d in _SKIP_FETCH_DOMAINS):
+        return True
+    if any(parsed.path.lower().endswith(ext) for ext in _SKIP_EXTENSIONS):
+        return True
+    return False
 
 
 def _fetch_page_details(
     url: str, client: httpx.Client
 ) -> tuple[str, list[str], list[dict[str, Any]]]:
     """Bir web sayfasını çekip özet metni, etkinlik kartlarını ve JSON-LD kayıtlarını döndürür."""
-    parsed = urlparse(url)
-    if any(parsed.path.lower().endswith(ext) for ext in _SKIP_EXTENSIONS):
+    if _should_skip_fetch(url):
         return "", [], []
     try:
         resp = client.get(url, follow_redirects=True)
@@ -342,8 +371,8 @@ def gather_cluster_web_context(
     *,
     queries: tuple[str, ...],
     seed_urls: tuple[str, ...] = (),
-    max_results_per_query: int = 8,
-    max_pages_to_fetch: int = 10,
+    max_results_per_query: int = 6,
+    max_pages_to_fetch: int = 9,
 ) -> list[WebDocument]:
     """Bir küme için ücretsiz web araması + öncelikli sayfa içeriği ve kart linkleri toplar."""
     docs_by_url: dict[str, WebDocument] = {}
@@ -370,11 +399,11 @@ def gather_cluster_web_context(
                     snippet=hit["body"],
                 )
         if idx < len(queries) - 1:
-            time.sleep(0.8)
+            time.sleep(0.9)
 
-    # 3. Önce tüm seed_urls, ardından en yüksek öncelikli arama sonuçlarını çek
+    # 3. Önce tüm seed_urls, ardından en yüksek öncelikli (sosyal medya dışı) arama sonuçlarını çek
     non_seed_ranked = sorted(
-        (u for u in docs_by_url.keys() if u not in seed_set),
+        (u for u in docs_by_url.keys() if u not in seed_set and not _should_skip_fetch(u)),
         key=_domain_priority,
     )
     urls_to_fetch = list(seed_urls) + non_seed_ranked[: max(0, max_pages_to_fetch - len(seed_urls))]
@@ -406,8 +435,13 @@ def gather_cluster_web_context(
     return docs
 
 
-def format_web_documents_for_llm(docs: list[WebDocument], max_total_chars: int = 64000) -> str:
-    """Toplanan web sonuçlarını, tekil etkinlik kartlarını ve JSON-LD bloklarını Gemini'ye uygun metne çevirir."""
+def format_web_documents_for_llm(
+    docs: list[WebDocument],
+    *,
+    max_total_chars: int = 56000,
+    max_doc_chars: int = 9500,
+) -> str:
+    """Toplanan kaynakları 3x tekrardan arındırarak ve her sayfaya adil kota vererek biçimlendirir."""
     blocks: list[str] = []
     total_len = 0
 
@@ -416,24 +450,35 @@ def format_web_documents_for_llm(docs: list[WebDocument], max_total_chars: int =
             f"### KAYNAK [{idx}]: {doc.title}",
             f"Sayfa URL: {doc.url}",
         ]
-        if doc.snippet:
+        if doc.snippet and doc.snippet != "Doğrudan resmi/bilet kaynağı":
             parts.append(f"Özet: {doc.snippet}")
+
+        has_rich_cards = len(doc.event_cards) >= 5
+
         if doc.event_cards:
             parts.append(
                 "Sayfa İçi Etkinlik Kartları (Doğrudan Tekil Bağlantılarla):\n"
                 + "\n".join(doc.event_cards)
             )
-        if doc.json_ld_events:
+        if doc.json_ld_events and not has_rich_cards:
+            # Kartlar zaten çıkarıldıysa JSON-LD'yi tekrar basıp bütçeyi şişirme;
+            # kart yoksa veya azsa kompakt JSON-LD'yi ekle
             parts.append(
                 "Yapılandırılmış Etkinlik Verisi (JSON-LD):\n"
                 + json.dumps(doc.json_ld_events, ensure_ascii=False)
             )
-        if doc.page_excerpt:
-            # Kartlar zaten çıkarıldıysa düz metin özetini daha kompakt tut, aksi halde geniş ver
-            excerpt_limit = 2200 if doc.event_cards else 5500
-            parts.append(f"Sayfa İçeriği:\n{doc.page_excerpt[:excerpt_limit]}")
+        if doc.page_excerpt and not has_rich_cards:
+            # Fikstür tabloları ve duyuru sayfaları için geniş temiz metin
+            parts.append(f"Sayfa İçeriği:\n{doc.page_excerpt[:7000]}")
+        elif doc.page_excerpt and has_rich_cards:
+            # Zengin kartları olan sayfalarda sadece kısa bağlam ver (ör. başlık/şehir)
+            parts.append(f"Sayfa Özeti:\n{doc.page_excerpt[:600]}")
 
-        block = "\n".join(parts) + "\n"
+        block = "\n".join(parts)
+        if len(block) > max_doc_chars:
+            block = block[:max_doc_chars] + "\n...(kısaltıldı)"
+        block += "\n"
+
         if total_len + len(block) > max_total_chars:
             short_block = (
                 f"### KAYNAK [{idx}]: {doc.title}\n"

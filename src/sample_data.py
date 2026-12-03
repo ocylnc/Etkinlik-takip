@@ -8,10 +8,16 @@ from src.models import RawEventItem
 
 
 def build_sample_events(start_date: date) -> list[RawEventItem]:
-    """Önümüzdeki 2-3 haftaya yayılan, 4 bölge ve 7 kategoriyi kapsayan örnek veri üretir."""
+    """Önümüzdeki 2-3 haftaya yayılan, bölge/gün kurallarına uygun örnek veri üretir."""
 
     def day(offset: int) -> str:
         return (start_date + timedelta(days=offset)).isoformat()
+
+    def next_weekday(min_offset: int, target_weekday: int) -> str:
+        """min_offset ve sonrasında istenen güne (4=Cum, 5=Cmt, 6=Paz) denk gelen tarihi döndürür."""
+        d = start_date + timedelta(days=min_offset)
+        delta = (target_weekday - d.weekday()) % 7
+        return (d + timedelta(days=delta)).isoformat()
 
     return [
         RawEventItem(
@@ -60,7 +66,7 @@ def build_sample_events(start_date: date) -> list[RawEventItem]:
         ),
         RawEventItem(
             title="Bursaspor İç Saha Futbol Karşılaşması",
-            date=day(8),
+            date=next_weekday(2, 6),
             time="16:00",
             city="Bursa",
             venue="Atatürk Spor Kompleksi Matlı Stadyumu, Osmangazi",
@@ -71,7 +77,7 @@ def build_sample_events(start_date: date) -> list[RawEventItem]:
         ),
         RawEventItem(
             title="Bursa Devlet Tiyatrosu: Hürrem Sultan",
-            date=day(3),
+            date=next_weekday(1, 5),
             time="20:00",
             city="Bursa",
             venue="Ahmet Vefik Paşa Sahnesi, Osmangazi",
@@ -89,11 +95,11 @@ def build_sample_events(start_date: date) -> list[RawEventItem]:
             category="Tiyatro",
             summary="Kocaeli Büyükşehir Belediyesi Şehir Tiyatroları büyük salon temsili.",
             source_name="Kocaeli Şehir Tiyatroları",
-            source_url="https://www.kocaelisehirtiyatrolari.com/",
+            source_url="https://biletinial.com/tr-tr/mekan/kocaeli-buyuksehir-belediyesi-sehir-tiyatrolari",
         ),
         RawEventItem(
             title="DasDas Sahne: Zengin Mutfağı",
-            date=day(10),
+            date=next_weekday(8, 5),
             time="20:30",
             city="İstanbul Anadolu Yakası",
             venue="DasDas Metropol İstanbul, Ataşehir",
@@ -104,7 +110,7 @@ def build_sample_events(start_date: date) -> list[RawEventItem]:
         ),
         RawEventItem(
             title="Süreyya Operası Oda Müziği Akşamı",
-            date=day(5),
+            date=next_weekday(1, 4),
             time="20:00",
             city="İstanbul Anadolu Yakası",
             venue="Kadıköy Belediyesi Süreyya Operası, Kadıköy",
@@ -115,18 +121,18 @@ def build_sample_events(start_date: date) -> list[RawEventItem]:
         ),
         RawEventItem(
             title="Merinos AKKM Senfoni Orkestrası Konseri",
-            date=day(11),
+            date=next_weekday(8, 5),
             time="20:00",
             city="Bursa",
             venue="Merinos Atatürk Kongre ve Kültür Merkezi, Osmangazi",
             category="Konser",
-            summary="Bursa Bölge Devlet Senfoni Orkestrası haftalık konser programı.",
+            summary="Bursa Bölge Devlet Senfoni Orkestrası hafta sonu konser programı.",
             source_name="Biletinial",
             source_url="https://biletinial.com/tr-tr/muzik",
         ),
         RawEventItem(
             title="Sinematek / Sinema Evi: Yönetmen Söyleşili Özel Gösterim",
-            date=day(6),
+            date=next_weekday(2, 6),
             time="18:30",
             city="İstanbul Anadolu Yakası",
             venue="Kadıköy Sinematek / Sinema Evi, Kadıköy",
@@ -170,7 +176,7 @@ def build_sample_events(start_date: date) -> list[RawEventItem]:
         ),
         RawEventItem(
             title="Nitelikli Kahve Demleme Atölyesi ve Tadım Buluşması",
-            date=day(14),
+            date=next_weekday(9, 6),
             time="13:00",
             city="Bursa",
             venue="Nilüfer Kültür ve Sanat Evi, Nilüfer",

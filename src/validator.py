@@ -313,6 +313,21 @@ def validate_and_deduplicate(
                 dropped["gecersiz_kategori"] += 1
                 continue
 
+            # Bölge / gün kuralları (kesin deterministik filtre):
+            # - Kocaeli ve Sakarya: 7 gün, tüm kategoriler sınırsız
+            # - Bursa: tüm kategoriler yalnızca Cumartesi (5) ve Pazar (6)
+            # - İstanbul Anadolu Yakası: Spor 7 gün sınırsız; Spor dışı yalnızca Cuma (4), Cumartesi (5), Pazar (6)
+            if city == "Bursa" and ev_date.weekday() not in (5, 6):
+                dropped["bursa_hafta_ici"] += 1
+                continue
+            if (
+                city == "İstanbul Anadolu Yakası"
+                and category != "Spor"
+                and ev_date.weekday() not in (4, 5, 6)
+            ):
+                dropped["istanbul_hafta_ici_spor_disi"] += 1
+                continue
+
             if not is_valid_source_url(source_url):
                 dropped["gecersiz_url"] += 1
                 continue
