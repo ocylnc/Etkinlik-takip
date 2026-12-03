@@ -111,11 +111,14 @@ SEARCH_CLUSTERS: tuple[SearchCluster, ...] = (
         ),
         allowed_categories=("Tiyatro",),
         query_templates=(
-            "Kocaeli Şehir Tiyatroları oyun takvimi {month_year}",
-            "Bursa Devlet Tiyatrosu BAOB Merinos AKKM tiyatro {month_year} bubilet biletinial",
-            "Kadıköy Ataşehir DasDas Süreyya Operası Sakarya tiyatro bilet {month_year}",
+            "Kocaeli Şehir Tiyatroları SDKM Gebze Osman Hamdi Bey oyun takvimi {month_year} biletinial",
+            "Devlet Tiyatroları Kocaeli turne Bursa Devlet Tiyatrosu İstanbul Devlet Tiyatrosu {month_year} biletinial",
+            "Kadıköy Ataşehir DasDas Süreyya Operası Bursa BAOB Merinos Sakarya tiyatro {month_year} bubilet biletinial",
         ),
         seed_urls=(
+            "https://biletinial.com/tr-tr/mekan/kocaeli-buyuksehir-belediyesi-sehir-tiyatrolari",
+            "https://biletinial.com/tr-tr/mekan/kocaeli-suleyman-demirel-kultur-merkezi",
+            "https://biletinial.com/tr-tr/mekan/gebze-osman-hamdi-bey-kultur-merkezi",
             "https://biletinial.com/tr-tr/tiyatro/kocaeli",
             "https://biletinial.com/tr-tr/tiyatro/bursa",
             "https://biletinial.com/tr-tr/tiyatro/sakarya",
@@ -144,6 +147,7 @@ SEARCH_CLUSTERS: tuple[SearchCluster, ...] = (
             "Kadıköy Sinematek Sinema Evi Başka Sinema özel gösterim film festivali {month_year}",
         ),
         seed_urls=(
+            "https://biletinial.com/tr-tr/mekan/kocaeli-kongre-merkezi",
             "https://biletinial.com/tr-tr/muzik/kocaeli",
             "https://biletinial.com/tr-tr/muzik/bursa",
             "https://biletinial.com/tr-tr/muzik/sakarya",
@@ -193,6 +197,7 @@ SEARCH_CLUSTERS: tuple[SearchCluster, ...] = (
             "nitelikli kahve festivali tadım kültür sanat sergisi Kocaeli Bursa Kadıköy Ataşehir {month_year}",
         ),
         seed_urls=(
+            "https://kultursanat.kocaeli.bel.tr/",
             "https://www.biletino.com/tr/e/kocaeli/",
             "https://www.biletino.com/tr/e/bursa/",
         ),
@@ -279,7 +284,7 @@ def _query_cluster_free_web(
         queries=queries,
         seed_urls=cluster.seed_urls,
         max_results_per_query=8,
-        max_pages_to_fetch=10,
+        max_pages_to_fetch=14,
     )
     if not docs:
         logger.warning("[%s] Ücretsiz web aramasından hiç kaynak dönmedi.", cluster.name)

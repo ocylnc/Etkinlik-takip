@@ -406,7 +406,7 @@ def gather_cluster_web_context(
     return docs
 
 
-def format_web_documents_for_llm(docs: list[WebDocument], max_total_chars: int = 48000) -> str:
+def format_web_documents_for_llm(docs: list[WebDocument], max_total_chars: int = 64000) -> str:
     """Toplanan web sonuçlarını, tekil etkinlik kartlarını ve JSON-LD bloklarını Gemini'ye uygun metne çevirir."""
     blocks: list[str] = []
     total_len = 0
