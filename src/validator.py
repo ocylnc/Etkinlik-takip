@@ -35,9 +35,13 @@ _TIME_RANGE_RE = re.compile(
 _FULL_DAY_KEYWORDS = (
     "gün boyu",
     "tüm gün",
-    "programda",
     "all day",
     "hafta boyu",
+)
+_TICKET_PAGE_TIME_KEYWORDS = (
+    "bilet sayfasında",
+    "programda",
+    "etkinlik sayfasında",
 )
 _TRACKED_TEAMS_KEYWORDS = (
     "fenerbahçe",
@@ -153,7 +157,7 @@ def parse_event_date(raw_date: str) -> date | None:
 
 
 def parse_event_time(raw_time: str) -> str | None:
-    """SS:DD, saat aralığı (19:00–22:00) veya 'Gün boyu' biçimindeki saati doğrular."""
+    """SS:DD, saat aralığı (19:00–22:00), 'Gün boyu' veya 'Bilet sayfasında' saatini doğrular."""
     cleaned = " ".join(raw_time.strip().split())
     if not cleaned:
         return None
@@ -161,6 +165,9 @@ def parse_event_time(raw_time: str) -> str | None:
     for kw in _FULL_DAY_KEYWORDS:
         if kw in lowered:
             return "Gün boyu"
+    for kw in _TICKET_PAGE_TIME_KEYWORDS:
+        if kw in lowered:
+            return "Bilet sayfasında"
 
     match = _TIME_RANGE_RE.match(cleaned)
     if match:
@@ -179,9 +186,11 @@ def parse_event_time(raw_time: str) -> str | None:
 
 
 def _time_sort_key(time_str: str) -> str:
-    """Sıralama için 'Gün boyu' kayıtlarını günün başına, saatleri kronolojik sıraya koyar."""
+    """Sıralama için 'Gün boyu' başa, saatli kayıtlar sırayla, 'Bilet sayfasında' sona konur."""
     if time_str == "Gün boyu":
         return "00:00"
+    if time_str == "Bilet sayfasında":
+        return "23:59"
     return time_str[:5]
 
 
@@ -227,10 +236,17 @@ def _check_url_not_dead(url: str, client: httpx.Client) -> bool:
         return True
 
 
-def _dedup_key(ev: ValidatedEvent) -> tuple[str, str, str, str]:
-    """Aynı etkinliğin farklı arama kümelerinden iki kez gelmesini önleyen anahtar."""
+def _dedup_key(ev: ValidatedEvent) -> tuple[str, str, str]:
+    """Aynı etkinliğin farklı kaynaklardan (biri saatli, biri saatsiz) iki kez gelmesini önler."""
     norm_title = re.sub(r"[^a-zçğıöşü0-9]+", "", _turkish_lower(ev.title))
-    return (ev.iso_date, ev.time, ev.city, norm_title[:48])
+    return (ev.iso_date, ev.city, norm_title[:44])
+
+
+def _event_richness_score(ev: ValidatedEvent) -> tuple[int, int, int]:
+    """Aynı etkinlik iki kaynakta varsa saatli ve daha spesifik URL'li olanı tercih eder."""
+    has_exact_time = 1 if ev.time not in ("Bilet sayfasında", "Gün boyu") else 0
+    url_depth = len([p for p in urlparse(ev.source_url).path.split("/") if p])
+    return (has_exact_time, url_depth, len(ev.summary))
 
 
 def validate_and_deduplicate(
@@ -241,8 +257,7 @@ def validate_and_deduplicate(
     verify_urls: bool = False,
 ) -> list[ValidatedEvent]:
     """Ham etkinlikleri doğruluk kurallarına göre filtreler, temizler ve tekilleştirir."""
-    validated: list[ValidatedEvent] = []
-    seen_keys: set[tuple[str, str, str, str]] = set()
+    validated_by_key: dict[tuple[str, str, str], ValidatedEvent] = {}
     dropped = defaultdict(int)
 
     http_client: httpx.Client | None = None
@@ -320,12 +335,14 @@ def validate_and_deduplicate(
             )
 
             key = _dedup_key(ev)
-            if key in seen_keys:
+            existing = validated_by_key.get(key)
+            if existing is not None:
+                if _event_richness_score(ev) > _event_richness_score(existing):
+                    validated_by_key[key] = ev
                 dropped["mukerrer"] += 1
                 continue
 
-            seen_keys.add(key)
-            validated.append(ev)
+            validated_by_key[key] = ev
     finally:
         if http_client is not None:
             http_client.close()
@@ -333,6 +350,7 @@ def validate_and_deduplicate(
     if dropped:
         logger.info("Filtrelenen ham kayıt özeti: %s", dict(dropped))
 
+    validated = list(validated_by_key.values())
     validated.sort(
         key=lambda e: (e.event_date, _time_sort_key(e.time), e.city, _turkish_lower(e.title))
     )
@@ -346,7 +364,7 @@ def build_bulletin_context(
     end_date: date,
     generated_at: datetime | None = None,
     is_sample: bool = False,
-    model_used: str = "gemini-2.5-flash",
+    model_used: str = "gemini-3.5-flash-lite",
 ) -> BulletinContext:
     """Doğrulanmış etkinliklerden 1. ve 2. bölümleri oluşturur."""
     now = generated_at or now_istanbul()

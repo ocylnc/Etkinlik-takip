@@ -69,9 +69,10 @@ SEARCH_CLUSTERS: tuple[SearchCluster, ...] = (
             "Fenerbahçe Beko Fenerbahçe Medicana tekerlekli sandalye basketbol maçları {month_year}",
         ),
         seed_urls=(
-            "https://www.fenerbahce.org/branslar/futbol/fikstur",
             "https://www.fenerbahce.org/branslar/basketbolerkek/fikstur",
+            "https://www.fenerbahce.org/branslar/basketbolkadin/fikstur",
             "https://www.fenerbahce.org/branslar/voleybolkadin/fikstur",
+            "https://www.fenerbahce.org/branslar/voleybolerkek/fikstur",
         ),
         allow_away_matches=True,
     ),
@@ -115,9 +116,12 @@ SEARCH_CLUSTERS: tuple[SearchCluster, ...] = (
             "Kadıköy Ataşehir DasDas Süreyya Operası Sakarya tiyatro bilet {month_year}",
         ),
         seed_urls=(
-            "https://www.kocaelisehirtiyatrolari.com/",
-            "https://www.dasdas.com.tr/",
+            "https://biletinial.com/tr-tr/tiyatro/kocaeli",
+            "https://biletinial.com/tr-tr/tiyatro/bursa",
+            "https://biletinial.com/tr-tr/tiyatro/sakarya",
+            "https://biletinial.com/tr-tr/tiyatro/istanbul-anadolu",
             "https://sureyyaoperasi.kadikoy.bel.tr/",
+            "https://www.dasdas.com.tr/",
         ),
     ),
     SearchCluster(
@@ -140,6 +144,10 @@ SEARCH_CLUSTERS: tuple[SearchCluster, ...] = (
             "Kadıköy Sinematek Sinema Evi Başka Sinema özel gösterim film festivali {month_year}",
         ),
         seed_urls=(
+            "https://biletinial.com/tr-tr/muzik/kocaeli",
+            "https://biletinial.com/tr-tr/muzik/bursa",
+            "https://biletinial.com/tr-tr/muzik/sakarya",
+            "https://biletinial.com/tr-tr/muzik/istanbul-anadolu",
             "https://sinematek.kadikoy.bel.tr/",
         ),
     ),
@@ -184,23 +192,28 @@ SEARCH_CLUSTERS: tuple[SearchCluster, ...] = (
             "Kocaeli Bilim Merkezi Bursa Bilim ve Teknoloji Merkezi etkinlik atölye {month_year}",
             "nitelikli kahve festivali tadım kültür sanat sergisi Kocaeli Bursa Kadıköy Ataşehir {month_year}",
         ),
+        seed_urls=(
+            "https://www.biletino.com/tr/e/kocaeli/",
+            "https://www.biletino.com/tr/e/bursa/",
+        ),
     ),
 )
 
 _FREE_EXTRACTION_SYSTEM_INSTRUCTION = """Sen Marmara Bölgesi (Kocaeli, Bursa, İstanbul Anadolu Yakası, Sakarya) için çalışan titiz bir etkinlik veri çıkarım editörüsün.
 
-KESİN DOĞRULUK KURALLARI:
-1. YALNIZCA sana verilen web arama sonuçları, sayfa içerikleri ve JSON-LD bloklarında AÇIKÇA yer alan gerçek etkinlikleri çıkar.
-2. Kendi hafızandan etkinlik veya URL UYDURMA. Kaynaklarda geçmeyen hiçbir etkinliği ekleme.
-3. Her etkinlik için:
-   - `date`: Kesinlikle `YYYY-AA-GG` biçiminde ve verilen tarih aralığında olmalı. Bir etkinlik birden fazla kesin tarihte yapılıyorsa (ör. 3, 4 ve 8 Aralık), her kesin tarih için ayrı kayıt oluştur.
-   - `time`: `SS:DD` (ör. `20:00`), saat aralığı (`19:00-22:00`) veya tam gün/çok günlük etkinlikler için `Gün boyu`.
+KESİN DOĞRULUK VE KAPSAM KURALLARI:
+1. YALNIZCA sana verilen web arama sonuçları, sayfa içi etkinlik kartları, sayfa içerikleri ve JSON-LD bloklarında AÇIKÇA yer alan gerçek etkinlikleri çıkar.
+2. Verilen tarih aralığına uyan TÜM etkinlikleri eksiksiz çıkar (sadece birkaç örnek seçip durma).
+3. Kendi hafızandan etkinlik veya URL UYDURMA. Kaynaklarda geçmeyen hiçbir etkinliği ekleme.
+4. Her etkinlik için:
+   - `date`: Kesinlikle `YYYY-AA-GG` biçiminde ve verilen tarih aralığında olmalı. Kartta yıl yazmıyorsa (ör. '19 Aralık'), verilen tarama penceresinin yılına göre doğru `YYYY-AA-GG` tarihini yaz.
+   - `time`: Kaynakta saat varsa `SS:DD` (ör. `20:00`) veya saat aralığı (`19:00-22:00`); tam gün/çok günlük etkinlikse `Gün boyu`; bilet listeleme kartında kesin tarih + mekân + doğrudan bilet linki var ancak saat yazmıyorsa `Bilet sayfasında` yaz (saat uydurma).
    - `city`: Yalnızca `Kocaeli`, `Bursa`, `İstanbul Anadolu Yakası`, `Sakarya` veya takip edilen kulüplerin (Fenerbahçe, Kocaelispor, Sakaryaspor, Bursaspor) deplasman maçları için `Deplasman`.
    - `venue`: Salon, stadyum, kampüs veya ilçe bilgisi.
-   - `source_url`: Mutlaka verilen `KAYNAK [n]` bloklarındaki gerçek `URL:` adreslerinden (veya JSON-LD içindeki gerçek `url` değerinden) biri olmalı.
-   - `summary`: Kısa, akıcı Türkçe açıklama (1-2 cümle).
-4. İstanbul etkinliklerinde (takip edilen spor kulübü deplasmanı hariç) YALNIZCA Anadolu Yakası mekânlarını al; Avrupa Yakası kültür-sanat etkinliklerini kesinlikle ekleme.
-5. Geçmiş tarihli veya verilen tarih aralığı dışındaki etkinlikleri ekleme.
+   - `source_url`: ÖNCELİKLE `Sayfa İçi Etkinlik Kartları` bölümündeki etkinliğe ait DOĞRUDAN tekil bilet/etkinlik URL'sini (veya JSON-LD içindeki `url` değerini) kullan! Tekil URL yoksa ilgili `KAYNAK [n]` bloğunun `Sayfa URL` adresini kullan.
+   - `summary`: Kısa, akıcı Türkçe açıklama (1-2 cümle; varsa bilet başlangıç fiyatı veya branş/yayın bilgisini ekle).
+5. İstanbul etkinliklerinde (takip edilen spor kulübü deplasmanı hariç) YALNIZCA Anadolu Yakası mekânlarını al; Avrupa Yakası kültür-sanat etkinliklerini kesinlikle ekleme.
+6. Geçmiş tarihli veya verilen tarih aralığı dışındaki (ör. gelecek ay/yıl) etkinlikleri kesinlikle ekleme.
 """
 
 _RESEARCH_SYSTEM_INSTRUCTION = """Sen Marmara Bölgesi (Kocaeli, Bursa, İstanbul Anadolu Yakası, Sakarya) için çalışan titiz bir etkinlik araştırma editörüsün.
@@ -266,7 +279,7 @@ def _query_cluster_free_web(
         queries=queries,
         seed_urls=cluster.seed_urls,
         max_results_per_query=8,
-        max_pages_to_fetch=5,
+        max_pages_to_fetch=10,
     )
     if not docs:
         logger.warning("[%s] Ücretsiz web aramasından hiç kaynak dönmedi.", cluster.name)

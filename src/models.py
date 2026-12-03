@@ -44,7 +44,7 @@ class RawEventItem(BaseModel):
         description="Etkinlik tarihi, kesinlikle YYYY-AA-GG (ISO 8601) biçiminde. Çok günlük etkinliklerde başlangıç tarihini yaz."
     )
     time: str = Field(
-        description="Başlangıç saati (ör. '20:00', '19:00-22:00' veya tüm gün süren sempozyum/fuarlar için 'Gün boyu')."
+        description="Başlangıç saati (ör. '20:00', '19:00-22:00', tüm gün için 'Gün boyu' veya özet bilet kartında saat yazmıyorsa 'Bilet sayfasında')."
     )
     city: CityLiteral = Field(
         description="Etkinlik bölgesi: 'Kocaeli', 'Bursa', 'İstanbul Anadolu Yakası', 'Sakarya' veya yalnızca Fenerbahçe/Kocaelispor/Sakaryaspor/Bursaspor deplasman maçları için 'Deplasman'."
@@ -152,7 +152,7 @@ class BulletinContext(BaseModel):
     by_date: list[DateGroup]
     by_category: list[CategoryGroup]
     is_sample: bool = False
-    model_used: str = "gemini-2.5-flash"
+    model_used: str = "gemini-3.5-flash-lite"
     canonical_categories: list[str] = Field(
         default_factory=lambda: list(CANONICAL_CATEGORIES)
     )
