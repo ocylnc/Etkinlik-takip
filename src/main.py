@@ -53,7 +53,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--model",
         type=str,
         default=None,
-        help="Kullanılacak Gemini model adı (varsayılan: gemini-2.5-flash).",
+        help="Kullanılacak Gemini model adı (varsayılan: gemini-3.5-flash-lite).",
     )
     parser.add_argument(
         "--output-dir",
@@ -65,6 +65,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--verify-urls",
         action="store_true",
         help="Toplanan URL'lere hafif HTTP kontrolü uygular ve kesin 404/410 bağlantılarını eler.",
+    )
+    parser.add_argument(
+        "--use-gemini-search",
+        action="store_true",
+        help="Ücretsiz web araması yerine ücretli katman Gemini Google Search Grounding aracını kullanır.",
     )
     parser.add_argument(
         "-v",
@@ -97,11 +102,18 @@ def run_pipeline(args: argparse.Namespace) -> int:
         logger.info("Örnek veri modu etkin (--sample-data). Gemini API çağrılmayacak.")
         raw_events = build_sample_events(start_date)
     else:
+        import os
+
+        use_gemini_search = (
+            args.use_gemini_search
+            or os.getenv("USE_GEMINI_SEARCH", "").strip().lower() in ("1", "true", "yes")
+        )
         raw_events = collect_events_with_gemini(
             api_key=settings.gemini_api_key,
             model=settings.gemini_model,
             start_date=start_date,
             end_date=end_date,
+            use_gemini_search=use_gemini_search,
         )
 
     validated_events = validate_and_deduplicate(
