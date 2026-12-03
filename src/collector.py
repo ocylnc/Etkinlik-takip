@@ -352,6 +352,13 @@ def _query_cluster_two_step(
     return events
 
 
+_FALLBACK_MODELS: tuple[str, ...] = (
+    "gemini-3.5-flash-lite",
+    "gemini-3-flash-preview",
+    "gemini-2.5-flash-lite",
+)
+
+
 def collect_events_with_gemini(
     *,
     api_key: str,
@@ -372,12 +379,15 @@ def collect_events_with_gemini(
     all_raw_events: list[RawEventItem] = []
     failed_clusters = 0
     last_error: Exception | None = None
+    active_model = model
+    tried_models: set[str] = {active_model}
 
     for idx, cluster in enumerate(SEARCH_CLUSTERS):
         logger.info(
-            "Küme (%d/%d) taranıyor: %s",
+            "Küme (%d/%d) taranıyor [%s]: %s",
             idx + 1,
             len(SEARCH_CLUSTERS),
+            active_model,
             cluster.name,
         )
         cluster_events: list[RawEventItem] = []
@@ -387,13 +397,53 @@ def collect_events_with_gemini(
             try:
                 cluster_events = _query_cluster_two_step(
                     client=client,
-                    model=model,
+                    model=active_model,
                     cluster=cluster,
                     start_date=start_date,
                     end_date=end_date,
                 )
                 cluster_succeeded = True
                 break
+            except genai_errors.ClientError as exc:
+                last_error = exc
+                if exc.code == 404:
+                    next_model = next(
+                        (m for m in _FALLBACK_MODELS if m not in tried_models), None
+                    )
+                    if next_model:
+                        logger.warning(
+                            "[%s] Model '%s' bulunamadı (404), yedek modele geçiliyor: %s",
+                            cluster.name,
+                            active_model,
+                            next_model,
+                        )
+                        active_model = next_model
+                        tried_models.add(active_model)
+                        continue
+                    logger.error(
+                        "[%s] Model 404 hatası verdi ve kullanılabilir yedek model kalmadı: %s",
+                        cluster.name,
+                        exc,
+                    )
+                    break
+                if attempt == max_retries:
+                    logger.error(
+                        "[%s] %d denemede başarısız oldu, atlanıyor: %s",
+                        cluster.name,
+                        max_retries,
+                        exc,
+                    )
+                else:
+                    wait = pause_seconds * (2 ** (attempt - 1))
+                    logger.warning(
+                        "[%s] Deneme %d/%d hata verdi (%s). %.1f sn bekleniyor...",
+                        cluster.name,
+                        attempt,
+                        max_retries,
+                        exc,
+                        wait,
+                    )
+                    time.sleep(wait)
             except (genai_errors.APIError, json.JSONDecodeError, ValueError) as exc:
                 last_error = exc
                 if attempt == max_retries:
@@ -431,9 +481,10 @@ def collect_events_with_gemini(
         )
 
     logger.info(
-        "Toplam %d ham etkinlik toplandı (başarılı küme: %d/%d).",
+        "Toplam %d ham etkinlik toplandı (başarılı küme: %d/%d, model: %s).",
         len(all_raw_events),
         len(SEARCH_CLUSTERS) - failed_clusters,
         len(SEARCH_CLUSTERS),
+        active_model,
     )
     return all_raw_events

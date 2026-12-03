@@ -185,7 +185,7 @@ class Settings:
 
         gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
         gemini_model = (
-            model_override or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+            model_override or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
         ).strip()
 
         smtp_server = (os.getenv("SMTP_SERVER", "").strip() or "smtp.gmail.com")
