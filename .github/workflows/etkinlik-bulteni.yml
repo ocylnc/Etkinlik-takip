@@ -2,8 +2,9 @@ name: Marmara Etkinlik Bülteni
 
 on:
   schedule:
-    # Her Pazartesi ve Perşembe Türkiye saatiyle 09:00 (UTC 06:00)
-    - cron: '0 6 * * 1,4'
+    # Her Pazartesi Türkiye saatiyle 09:00 (UTC 06:00) tetiklenir;
+    # aşağıdaki 14 gün kontrolü ile tam 14 günde bir (iki haftada bir Pazartesi) çalışır.
+    - cron: '0 6 * * 1'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -12,7 +13,7 @@ on:
         default: false
         type: boolean
       days:
-        description: 'Tarama aralığı (gün sayısı, ör. 14 veya 21)'
+        description: 'Tarama aralığı (gün sayısı, varsayılan 21 = 3 hafta)'
         required: false
         default: '21'
         type: string
@@ -27,16 +28,37 @@ jobs:
     timeout-minutes: 15
 
     steps:
+      - name: 14 günlük gönderim periyodunu kontrol et
+        id: cadence
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "Manuel tetikleme (workflow_dispatch): doğrudan çalıştırılıyor."
+            exit 0
+          fi
+
+          SHOULD_RUN=$(python3 -c "from datetime import date, datetime; from zoneinfo import ZoneInfo; today = datetime.now(ZoneInfo('Europe/Istanbul')).date(); print('true' if (today - date(2026, 12, 7)).days % 14 == 0 else 'false')")
+          echo "should_run=${SHOULD_RUN}" >> "$GITHUB_OUTPUT"
+          if [ "${SHOULD_RUN}" = "true" ]; then
+            echo "14 günlük periyot günü geldi — 21 günlük bülten hazırlanıyor."
+          else
+            echo "Ara hafta — 14 günlük gönderim periyodu nedeniyle bu çalışma atlanıyor."
+          fi
+
       - name: Depoyu indir
+        if: steps.cadence.outputs.should_run == 'true'
         uses: actions/checkout@v4
 
       - name: Python 3.12 kur
+        if: steps.cadence.outputs.should_run == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           cache: 'pip'
 
       - name: Türkçe karakter destekli sistem yazı tiplerini kur
+        if: steps.cadence.outputs.should_run == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -46,14 +68,17 @@ jobs:
             fonts-noto-color-emoji
 
       - name: Python bağımlılıklarını kur
+        if: steps.cadence.outputs.should_run == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
       - name: Playwright Chromium kur
+        if: steps.cadence.outputs.should_run == 'true'
         run: python -m playwright install chromium --with-deps
 
       - name: Etkinlik bültenini üret ve gönder
+        if: steps.cadence.outputs.should_run == 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SMTP_SERVER: ${{ secrets.SMTP_SERVER }}
@@ -73,7 +98,7 @@ jobs:
           python -m src.main "${ARGS[@]}"
 
       - name: HTML ve PDF çıktısını artifact olarak yükle
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.cadence.outputs.should_run == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: marmara-etkinlik-bulteni-${{ github.run_number }}
