@@ -129,7 +129,7 @@ class DateGroup(BaseModel):
 
 
 class CategoryGroup(BaseModel):
-    """2. Bölüm için etkinlik dalına göre gruplanmış etkinlikler."""
+    """Etkinlik dalına göre gruplanmış etkinlikler."""
 
     category: str
     icon: str
@@ -137,6 +137,16 @@ class CategoryGroup(BaseModel):
     bg: str
     border: str
     events: list[ValidatedEvent]
+
+
+class CityGroup(BaseModel):
+    """2. Bölüm için Şehir -> Etkinlik Dalı biçiminde gruplanmış etkinlikler."""
+
+    city: str
+    slug: str
+    subtitle: str
+    total_events: int
+    categories: list[CategoryGroup]
 
 
 class BulletinContext(BaseModel):
@@ -148,9 +158,11 @@ class BulletinContext(BaseModel):
     end_date_iso: str
     total_events: int
     city_counts: dict[str, int]
+    city_slugs: dict[str, str] = Field(default_factory=dict)
     category_counts: dict[str, int]
     by_date: list[DateGroup]
     by_category: list[CategoryGroup]
+    by_city: list[CityGroup] = Field(default_factory=list)
     is_sample: bool = False
     model_used: str = "gemini-3.5-flash-lite"
     canonical_categories: list[str] = Field(

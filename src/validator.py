@@ -22,6 +22,7 @@ from src.config import (
 from src.models import (
     BulletinContext,
     CategoryGroup,
+    CityGroup,
     DateGroup,
     RawEventItem,
     ValidatedEvent,
@@ -428,10 +429,81 @@ def build_bulletin_context(
         )
         category_counts[cat_name] = len(cat_events)
 
-    city_counts: dict[str, int] = {city: 0 for city in TARGET_CITIES}
+    city_order: tuple[str, ...] = (
+        "Kocaeli",
+        "İstanbul Anadolu Yakası",
+        "Sakarya",
+        "Bursa",
+        AWAY_CITY_LABEL,
+    )
+    city_slugs_map: dict[str, str] = {
+        "Kocaeli": "sehir-kocaeli",
+        "İstanbul Anadolu Yakası": "sehir-istanbul-anadolu",
+        "Sakarya": "sehir-sakarya",
+        "Bursa": "sehir-bursa",
+        AWAY_CITY_LABEL: "sehir-deplasman",
+    }
+    city_subtitles: dict[str, str] = {
+        "Kocaeli": "Haftanın 7 günü • Tüm dallar",
+        "İstanbul Anadolu Yakası": "Spor: 7 gün • Diğer dallar: Cuma–Pazar",
+        "Sakarya": "Haftanın 7 günü • Tüm dallar",
+        "Bursa": "Cumartesi–Pazar etkinlikleri",
+        AWAY_CITY_LABEL: "Takip edilen kulüplerin deplasman maçları",
+    }
+
+    city_counts: dict[str, int] = {
+        "Kocaeli": 0,
+        "İstanbul Anadolu Yakası": 0,
+        "Sakarya": 0,
+        "Bursa": 0,
+    }
+    events_by_city: dict[str, list[ValidatedEvent]] = defaultdict(list)
     for ev in events:
+        events_by_city[ev.city].append(ev)
         if ev.city in city_counts:
             city_counts[ev.city] += 1
+
+    # 2. Bölüm: Şehir -> Etkinlik Dalı gruplaması
+    by_city: list[CityGroup] = []
+    for city_name in city_order:
+        city_events = events_by_city.get(city_name, [])
+        # Deplasman yalnızca maç varsa gösterilir; ana 4 şehir her zaman listelenir
+        if city_name == AWAY_CITY_LABEL and not city_events:
+            continue
+
+        cat_map: dict[str, list[ValidatedEvent]] = defaultdict(list)
+        for ev in city_events:
+            cat_map[ev.category].append(ev)
+
+        city_categories: list[CategoryGroup] = []
+        for cat_name in CANONICAL_CATEGORIES:
+            cevs = sorted(
+                cat_map.get(cat_name, []),
+                key=lambda e: (e.event_date, _time_sort_key(e.time), _turkish_lower(e.title)),
+            )
+            if not cevs:
+                continue
+            meta = CATEGORY_META[cat_name]
+            city_categories.append(
+                CategoryGroup(
+                    category=cat_name,
+                    icon=meta["icon"],
+                    color=meta["color"],
+                    bg=meta["bg"],
+                    border=meta["border"],
+                    events=cevs,
+                )
+            )
+
+        by_city.append(
+            CityGroup(
+                city="Deplasman Maçları" if city_name == AWAY_CITY_LABEL else city_name,
+                slug=city_slugs_map[city_name],
+                subtitle=city_subtitles[city_name],
+                total_events=len(city_events),
+                categories=city_categories,
+            )
+        )
 
     date_range_text = (
         f"{format_turkish_date(start_date, include_weekday=False)} – "
@@ -448,9 +520,11 @@ def build_bulletin_context(
         end_date_iso=end_date.isoformat(),
         total_events=len(events),
         city_counts=city_counts,
+        city_slugs={k: city_slugs_map[k] for k in city_counts},
         category_counts=category_counts,
         by_date=by_date,
         by_category=by_category,
+        by_city=by_city,
         is_sample=is_sample,
         model_used=model_used,
     )
