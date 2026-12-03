@@ -1,0 +1,359 @@
+"""Etkinlik doğrulama, tekilleştirme, sıralama ve bülten bağlamı oluşturma."""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections import defaultdict
+from datetime import date, datetime
+from urllib.parse import urlparse
+
+import httpx
+
+from src.config import (
+    CANONICAL_CATEGORIES,
+    CATEGORY_META,
+    TARGET_CITIES,
+    format_turkish_date,
+    now_istanbul,
+)
+from src.models import (
+    BulletinContext,
+    CategoryGroup,
+    DateGroup,
+    RawEventItem,
+    ValidatedEvent,
+)
+
+logger = logging.getLogger(__name__)
+
+_TIME_RE = re.compile(r"^([01]?\d|2[0-3])[:.]([0-5]\d)$")
+_PLACEHOLDER_DOMAINS = {
+    "example.com",
+    "example.org",
+    "example.net",
+    "localhost",
+    "127.0.0.1",
+    "test.com",
+    "invalid",
+}
+
+_CITY_ALIASES: dict[str, str] = {
+    "kocaeli": "Kocaeli",
+    "izmit": "Kocaeli",
+    "gebze": "Kocaeli",
+    "bursa": "Bursa",
+    "nilüfer": "Bursa",
+    "osmangazi": "Bursa",
+    "sakarya": "Sakarya",
+    "adapazarı": "Sakarya",
+    "serdivan": "Sakarya",
+    "istanbul anadolu yakası": "İstanbul Anadolu Yakası",
+    "istanbul anadolu": "İstanbul Anadolu Yakası",
+    "anadolu yakası": "İstanbul Anadolu Yakası",
+    "kadıköy": "İstanbul Anadolu Yakası",
+    "ataşehir": "İstanbul Anadolu Yakası",
+    "üsküdar": "İstanbul Anadolu Yakası",
+    "maltepe": "İstanbul Anadolu Yakası",
+    "kartal": "İstanbul Anadolu Yakası",
+    "pendik": "İstanbul Anadolu Yakası",
+    "ümraniye": "İstanbul Anadolu Yakası",
+    "beykoz": "İstanbul Anadolu Yakası",
+    "tuzla": "İstanbul Anadolu Yakası",
+    "bostancı": "İstanbul Anadolu Yakası",
+}
+
+_CATEGORY_ALIASES: dict[str, str] = {
+    "spor": "Spor",
+    "tiyatro": "Tiyatro",
+    "konser": "Konser",
+    "sinema": "Sinema",
+    "akademik / iş hukuku": "Akademik / İş Hukuku",
+    "akademik/iş hukuku": "Akademik / İş Hukuku",
+    "akademik": "Akademik / İş Hukuku",
+    "iş hukuku": "Akademik / İş Hukuku",
+    "teknoloji / 3d baskı / drone": "Teknoloji / 3D Baskı / Drone",
+    "teknoloji/3d baskı/drone": "Teknoloji / 3D Baskı / Drone",
+    "teknoloji": "Teknoloji / 3D Baskı / Drone",
+    "bilim / kültür-sanat / kahve": "Bilim / Kültür-Sanat / Kahve",
+    "bilim/kültür-sanat/kahve": "Bilim / Kültür-Sanat / Kahve",
+    "bilim": "Bilim / Kültür-Sanat / Kahve",
+    "kültür-sanat": "Bilim / Kültür-Sanat / Kahve",
+    "kahve": "Bilim / Kültür-Sanat / Kahve",
+}
+
+
+def _turkish_lower(text: str) -> str:
+    """Türkçe İ/I harflerini koruyarak küçük harfe çevirir."""
+    return text.replace("İ", "i").replace("I", "ı").lower().strip()
+
+
+def normalize_city(raw_city: str, venue: str = "") -> str | None:
+    """Şehir bilgisini 4 hedef bölgeden birine eşler."""
+    key = _turkish_lower(raw_city)
+    if key in _CITY_ALIASES:
+        return _CITY_ALIASES[key]
+    for alias, canonical in _CITY_ALIASES.items():
+        if alias in key:
+            return canonical
+    venue_key = _turkish_lower(venue)
+    for alias, canonical in _CITY_ALIASES.items():
+        if alias in venue_key:
+            return canonical
+    return None
+
+
+def normalize_category(raw_category: str) -> str | None:
+    """Kategori bilgisini 7 kanonik etkinlik dalından birine eşler."""
+    key = _turkish_lower(raw_category)
+    if key in _CATEGORY_ALIASES:
+        return _CATEGORY_ALIASES[key]
+    for canonical in CANONICAL_CATEGORIES:
+        if _turkish_lower(canonical) == key:
+            return canonical
+    return None
+
+
+def parse_event_date(raw_date: str) -> date | None:
+    """YYYY-MM-DD biçimindeki tarihi ayrıştırır."""
+    cleaned = raw_date.strip()
+    try:
+        return date.fromisoformat(cleaned[:10])
+    except ValueError:
+        return None
+
+
+def parse_event_time(raw_time: str) -> str | None:
+    """SS:DD biçimindeki saati doğrular ve normalize eder."""
+    cleaned = raw_time.strip()
+    match = _TIME_RE.match(cleaned)
+    if not match:
+        return None
+    hour, minute = int(match.group(1)), int(match.group(2))
+    return f"{hour:02d}:{minute:02d}"
+
+
+def is_valid_source_url(raw_url: str) -> bool:
+    """Doğrudan ve geçerli bir HTTP/HTTPS bağlantısı olup olmadığını denetler."""
+    url = raw_url.strip()
+    if not url or " " in url:
+        return False
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").lower()
+    if not host or "." not in host:
+        return False
+    if host in _PLACEHOLDER_DOMAINS or any(
+        host.endswith(f".{d}") for d in _PLACEHOLDER_DOMAINS
+    ):
+        return False
+    return True
+
+
+def _check_url_not_dead(url: str, client: httpx.Client) -> bool:
+    """İsteğe bağlı HTTP kontrolü: yalnızca kesin 404/410/DNS hatasında eler.
+
+    Not: Biletix, Passo vb. bilet siteleri bot koruması nedeniyle 403/429
+    döndürebilir; bu nedenle yalnızca kesin ölü (404, 410) veya çözümlenemeyen
+    adresler elenir.
+    """
+    try:
+        resp = client.head(url, follow_redirects=True)
+        if resp.status_code in (404, 410):
+            return False
+        if resp.status_code == 405:
+            resp = client.get(url, follow_redirects=True)
+            if resp.status_code in (404, 410):
+                return False
+        return True
+    except httpx.ConnectError:
+        logger.debug("Bağlantı çözümlenemedi, elendi: %s", url)
+        return False
+    except httpx.HTTPError:
+        # Zaman aşımı veya SSL/bot koruması durumunda geçerli linki kaybetme
+        return True
+
+
+def _dedup_key(ev: ValidatedEvent) -> tuple[str, str, str, str]:
+    """Aynı etkinliğin farklı arama kümelerinden iki kez gelmesini önleyen anahtar."""
+    norm_title = re.sub(r"[^a-zçğıöşü0-9]+", "", _turkish_lower(ev.title))
+    return (ev.iso_date, ev.time, ev.city, norm_title[:48])
+
+
+def validate_and_deduplicate(
+    raw_events: list[RawEventItem],
+    *,
+    start_date: date,
+    end_date: date,
+    verify_urls: bool = False,
+) -> list[ValidatedEvent]:
+    """Ham etkinlikleri doğruluk kurallarına göre filtreler, temizler ve tekilleştirir."""
+    validated: list[ValidatedEvent] = []
+    seen_keys: set[tuple[str, str, str, str]] = set()
+    dropped = defaultdict(int)
+
+    http_client: httpx.Client | None = None
+    if verify_urls:
+        http_client = httpx.Client(
+            timeout=6.0,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; MarmaraBultenBot/1.0)"},
+        )
+
+    try:
+        for item in raw_events:
+            title = " ".join(item.title.split())
+            venue = " ".join(item.venue.split())
+            summary = " ".join(item.summary.split())
+            source_name = " ".join(item.source_name.split())
+            source_url = item.source_url.strip()
+
+            if len(title) < 3 or len(venue) < 2:
+                dropped["eksik_baslik_veya_mekan"] += 1
+                continue
+
+            ev_date = parse_event_date(item.date)
+            if ev_date is None:
+                dropped["gecersiz_tarih"] += 1
+                continue
+
+            if ev_date < start_date or ev_date > end_date:
+                dropped["tarih_araligi_disi"] += 1
+                continue
+
+            ev_time = parse_event_time(item.time)
+            if ev_time is None:
+                dropped["gecersiz_saat"] += 1
+                continue
+
+            city = normalize_city(item.city, venue)
+            if city is None or city not in TARGET_CITIES:
+                dropped["hedef_bolge_disi"] += 1
+                continue
+
+            category = normalize_category(item.category)
+            if category is None:
+                dropped["gecersiz_kategori"] += 1
+                continue
+
+            if not is_valid_source_url(source_url):
+                dropped["gecersiz_url"] += 1
+                continue
+
+            if verify_urls and http_client is not None:
+                if not _check_url_not_dead(source_url, http_client):
+                    dropped["olu_url"] += 1
+                    continue
+
+            ev = ValidatedEvent(
+                title=title,
+                event_date=ev_date,
+                time=ev_time,
+                city=city,
+                venue=venue,
+                category=category,
+                summary=summary or f"{city} — {venue} konumunda gerçekleşecek etkinlik.",
+                source_name=source_name or urlparse(source_url).netloc.removeprefix("www."),
+                source_url=source_url,
+            )
+
+            key = _dedup_key(ev)
+            if key in seen_keys:
+                dropped["mukerrer"] += 1
+                continue
+
+            seen_keys.add(key)
+            validated.append(ev)
+    finally:
+        if http_client is not None:
+            http_client.close()
+
+    if dropped:
+        logger.info("Filtrelenen ham kayıt özeti: %s", dict(dropped))
+
+    validated.sort(key=lambda e: (e.event_date, e.time, e.city, _turkish_lower(e.title)))
+    return validated
+
+
+def build_bulletin_context(
+    events: list[ValidatedEvent],
+    *,
+    start_date: date,
+    end_date: date,
+    generated_at: datetime | None = None,
+    is_sample: bool = False,
+    model_used: str = "gemini-2.5-flash",
+) -> BulletinContext:
+    """Doğrulanmış etkinliklerden 1. ve 2. bölümleri oluşturur."""
+    now = generated_at or now_istanbul()
+
+    # 1. Bölüm: Tarihe göre gruplama
+    events_by_date: dict[date, list[ValidatedEvent]] = defaultdict(list)
+    for ev in events:
+        events_by_date[ev.event_date].append(ev)
+
+    by_date: list[DateGroup] = []
+    for d in sorted(events_by_date.keys()):
+        day_events = sorted(
+            events_by_date[d],
+            key=lambda e: (e.time, e.city, _turkish_lower(e.title)),
+        )
+        by_date.append(
+            DateGroup(
+                iso_date=d.isoformat(),
+                heading=format_turkish_date(d, include_weekday=True),
+                events=day_events,
+            )
+        )
+
+    # 2. Bölüm: Etkinlik dalına göre gruplama (tüm 7 kategori sabit sırada)
+    events_by_cat: dict[str, list[ValidatedEvent]] = defaultdict(list)
+    for ev in events:
+        events_by_cat[ev.category].append(ev)
+
+    by_category: list[CategoryGroup] = []
+    category_counts: dict[str, int] = {}
+    for cat_name in CANONICAL_CATEGORIES:
+        cat_events = sorted(
+            events_by_cat.get(cat_name, []),
+            key=lambda e: (e.event_date, e.time, e.city, _turkish_lower(e.title)),
+        )
+        meta = CATEGORY_META[cat_name]
+        by_category.append(
+            CategoryGroup(
+                category=cat_name,
+                icon=meta["icon"],
+                color=meta["color"],
+                bg=meta["bg"],
+                border=meta["border"],
+                events=cat_events,
+            )
+        )
+        category_counts[cat_name] = len(cat_events)
+
+    city_counts: dict[str, int] = {city: 0 for city in TARGET_CITIES}
+    for ev in events:
+        if ev.city in city_counts:
+            city_counts[ev.city] += 1
+
+    date_range_text = (
+        f"{format_turkish_date(start_date, include_weekday=False)} – "
+        f"{format_turkish_date(end_date, include_weekday=False)}"
+    )
+    generated_at_text = (
+        f"{format_turkish_date(now.date(), include_weekday=False)} {now.strftime('%H:%M')}"
+    )
+
+    return BulletinContext(
+        generated_at_text=generated_at_text,
+        date_range_text=date_range_text,
+        start_date_iso=start_date.isoformat(),
+        end_date_iso=end_date.isoformat(),
+        total_events=len(events),
+        city_counts=city_counts,
+        category_counts=category_counts,
+        by_date=by_date,
+        by_category=by_category,
+        is_sample=is_sample,
+        model_used=model_used,
+    )

@@ -1,0 +1,1 @@
+"""Marmara Etkinlik Bülteni paketi."""
