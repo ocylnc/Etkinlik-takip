@@ -65,28 +65,35 @@ SEARCH_CLUSTERS: tuple[SearchCluster, ...] = (
         ),
         allowed_categories=("Spor",),
         query_templates=(
-            "site:fenerbahce.org fikstür {month_year}",
-            "Fenerbahçe tekerlekli sandalye basketbol fikstür {year}",
-            "Fenerbahçe kadın futbol fikstür {year}",
+            "Fenerbahçe Beko BSL fikstür {month_year}",
+            "Fenerbahçe kadın basketbol KBSL fikstür {month_year}",
+            "Fenerbahçe tekerlekli sandalye basketbol maç {month_year}",
+            "Fenerbahçe kadın futbol fikstür {month_year}",
         ),
         seed_urls=(
             "https://www.fenerbahce.org/fikstur",
-            "https://www.fenerbahce.org/branslar/futbolatakimi/fikstur",
             "https://www.fenerbahce.org/branslar/basketbolerkek/fikstur",
             "https://www.fenerbahce.org/branslar/basketbolkadin/fikstur",
             "https://www.fenerbahce.org/branslar/voleybolkadin/fikstur",
             "https://www.fenerbahce.org/branslar/voleybolerkek/fikstur",
+            "https://www.eurobasket.com/Turkey/basketball-BSL.aspx",
+            "https://www.eurobasket.com/Turkey/basketball-KBSL.aspx",
+            "https://www.fiba.basketball/en/events/euroleague-women-26-27/teams/fenerbahce-opet",
         ),
-        allow_away_matches=True,
-        day_rule_hint="İstanbul Anadolu Yakası ve Deplasman spor maçlarında gün sınırı YOKTUR (haftanın 7 günü).",
+        allow_away_matches=False,
+        day_rule_hint=(
+            "YALNIZCA İstanbul Anadolu Yakası, Kocaeli, Sakarya ve Bursa'da oynanan "
+            "Fenerbahçe maçlarını al (gün sınırı YOKTUR, Bursa hafta içi dahil 7 gün). "
+            "Bu 4 bölge dışındaki uzak deplasmanları alma."
+        ),
     ),
     # 2. Spor — Bölgesel Kulüpler ve Turnuvalar (Kocaelispor, Sakaryaspor, Bursaspor, Turnuvalar)
     SearchCluster(
         name="Spor — Kocaelispor, Sakaryaspor, Bursaspor ve Turnuvalar",
         focus=(
-            "Kocaelispor, Sakaryaspor ve Bursaspor maçları (ev sahibi ve deplasman) ile "
-            "Kocaeli, Sakarya, İstanbul Anadolu Yakası ve Bursa'daki (Bursa için yalnızca "
-            "Cumartesi–Pazar) basketbol (Tofaş vb.), voleybol, tenis, atletizm ve bölgesel turnuvalar."
+            "Kocaelispor (Kocaeli), Sakaryaspor (Sakarya) ve Bursaspor (Bursa, hafta sonu) "
+            "iç saha maçları ile Kocaeli, Sakarya, İstanbul Anadolu Yakası ve Bursa'daki (Bursa için "
+            "Fenerbahçe hariç yalnızca Cumartesi–Pazar) basketbol, voleybol, tenis ve atletizm turnuvaları."
         ),
         sources=(
             "kocaelispor.com.tr/fikstur, bursaspor.org.tr/fikstur, sporradar.com, mackolik.com, "
@@ -105,10 +112,10 @@ SEARCH_CLUSTERS: tuple[SearchCluster, ...] = (
             "https://sporradar.com/takim/sakaryaspor/fikstur",
             "https://www.bursaspor.org.tr/fikstur",
         ),
-        allow_away_matches=True,
+        allow_away_matches=False,
         day_rule_hint=(
-            "Kocaeli, Sakarya, İstanbul Anadolu Yakası ve Deplasman spor maçlarında gün sınırı YOKTUR. "
-            "Bursa'da oynanan maçlarda YALNIZCA Cumartesi ve Pazar günlerini al."
+            "YALNIZCA Kocaeli, Sakarya, İstanbul Anadolu Yakası ve Bursa içinde oynanan maçları al; "
+            "bu 4 bölge dışındaki deplasmanları alma. Bursa'da Fenerbahçe hariç yalnızca Cumartesi–Pazar."
         ),
     ),
     # 3. Tiyatro — Kocaeli (Şehir Tiyatroları, SDKM, Gebze ve Özel Sahneler — 7 gün)
@@ -284,14 +291,15 @@ KESİN DOĞRULUK VE KAPSAM KURALLARI:
 2. Verilen tarih aralığına ve bölge/gün kurallarına uyan TÜM etkinlikleri eksiksiz çıkar (sadece birkaç örnek seçip durma).
 3. Kendi hafızandan etkinlik veya URL UYDURMA. Kaynaklarda geçmeyen hiçbir etkinliği ekleme.
 4. BÖLGE VE GÜN KURALLARI:
+   - YALNIZCA şu 4 bölge içinde gerçekleşen etkinlikleri al: `Kocaeli`, `Bursa`, `İstanbul Anadolu Yakası`, `Sakarya`. Bu 4 bölge dışındaki deplasmanları veya İstanbul Avrupa Yakası etkinliklerini KESİNLİKLE ekleme.
+   - Fenerbahçe (tüm spor branşları): Bu 4 bölgenin tamamında (Bursa hafta içi dahil) haftanın 7 günü sınırsız.
    - Kocaeli ve Sakarya: Tüm kategoriler, haftanın 7 günü sınırsız.
-   - İstanbul Anadolu Yakası: 'Spor' kategorisi haftanın 7 günü sınırsız; SPOR DIŞI kategoriler YALNIZCA Cuma, Cumartesi ve Pazar günleri.
-   - Bursa: Tüm kategoriler YALNIZCA Cumartesi ve Pazar günleri.
-   - Deplasman: Yalnızca Fenerbahçe, Kocaelispor, Sakaryaspor ve Bursaspor deplasman maçları (haftanın 7 günü).
+   - İstanbul Anadolu Yakası: 'Spor' kategorisi haftanın 7 günü sınırsız (yalnızca takip edilen kulüpler ve bölgesel turnuvalar); SPOR DIŞI kategoriler YALNIZCA Cuma, Cumartesi ve Pazar günleri.
+   - Bursa: Fenerbahçe maçları 7 gün sınırsız; diğer tüm kategoriler YALNIZCA Cumartesi ve Pazar günleri.
 5. ALAN BİÇİMLERİ:
    - `date`: Kesinlikle `YYYY-AA-GG` biçiminde ve verilen tarih aralığında olmalı. Kartta yıl yazmıyorsa (ör. '19 Aralık'), verilen tarama penceresinin yılına göre doğru `YYYY-AA-GG` tarihini yaz.
    - `time`: Kaynakta saat varsa `SS:DD` (ör. `20:00`) veya saat aralığı (`19:00-22:00`); tam gün/çok günlük etkinlikse `Gün boyu`; bilet listeleme kartında kesin tarih + mekân + doğrudan bilet linki var ancak saat yazmıyorsa `Bilet sayfasında` yaz (saat uydurma).
-   - `city`: Yalnızca `Kocaeli`, `Bursa`, `İstanbul Anadolu Yakası`, `Sakarya` veya takip edilen kulüplerin deplasman maçları için `Deplasman`.
+   - `city`: Yalnızca `Kocaeli`, `Bursa`, `İstanbul Anadolu Yakası` veya `Sakarya`.
    - `venue`: Salon, stadyum, kampüs veya ilçe bilgisi.
    - `source_url`: ÖNCELİKLE `Sayfa İçi Etkinlik Kartları` bölümündeki etkinliğe ait DOĞRUDAN tekil bilet/etkinlik URL'sini (veya JSON-LD içindeki `url` değerini) kullan! Tekil URL yoksa ilgili `KAYNAK [n]` bloğunun `Sayfa URL` adresini kullan.
    - `summary`: Kısa, akıcı Türkçe açıklama (1-2 cümle; varsa branş, kadın/erkek kategorisi, yayın kanalı veya bilet başlangıç fiyatını ekle).

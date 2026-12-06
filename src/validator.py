@@ -12,7 +12,6 @@ import httpx
 
 from src.config import (
     ALLOWED_CITIES,
-    AWAY_CITY_LABEL,
     CANONICAL_CATEGORIES,
     CATEGORY_META,
     TARGET_CITIES,
@@ -44,12 +43,9 @@ _TICKET_PAGE_TIME_KEYWORDS = (
     "programda",
     "etkinlik sayfasında",
 )
-_TRACKED_TEAMS_KEYWORDS = (
+_FENERBAHCE_KEYWORDS = (
     "fenerbahçe",
     "fenerbahce",
-    "kocaelispor",
-    "sakaryaspor",
-    "bursaspor",
 )
 _PLACEHOLDER_DOMAINS = {
     "example.com",
@@ -94,7 +90,6 @@ _CITY_ALIASES: dict[str, str] = {
     "bostancı": "İstanbul Anadolu Yakası",
     "çekmeköy": "İstanbul Anadolu Yakası",
     "sancaktepe": "İstanbul Anadolu Yakası",
-    "deplasman": AWAY_CITY_LABEL,
 }
 
 _CATEGORY_ALIASES: dict[str, str] = {
@@ -295,19 +290,9 @@ def validate_and_deduplicate(
                 continue
 
             city = normalize_city(item.city, venue)
-            if city is None:
-                # Takip edilen kulüplerin deplasman maçlarına izin ver
-                combined_text = _turkish_lower(f"{title} {summary} {venue}")
-                if any(team in combined_text for team in _TRACKED_TEAMS_KEYWORDS):
-                    city = AWAY_CITY_LABEL
             if city is None or city not in ALLOWED_CITIES:
                 dropped["hedef_bolge_disi"] += 1
                 continue
-            if city == AWAY_CITY_LABEL:
-                combined_text = _turkish_lower(f"{title} {summary} {venue}")
-                if not any(team in combined_text for team in _TRACKED_TEAMS_KEYWORDS):
-                    dropped["hedef_bolge_disi"] += 1
-                    continue
 
             category = normalize_category(item.category)
             if category is None:
@@ -315,15 +300,20 @@ def validate_and_deduplicate(
                 continue
 
             # Bölge / gün kuralları (kesin deterministik filtre):
+            # - Fenerbahçe (tüm branşlar): 4 bölgede (Kocaeli, İstanbul Anadolu, Sakarya, Bursa) 7 gün sınırsız
             # - Kocaeli ve Sakarya: 7 gün, tüm kategoriler sınırsız
-            # - Bursa: tüm kategoriler yalnızca Cumartesi (5) ve Pazar (6)
             # - İstanbul Anadolu Yakası: Spor 7 gün sınırsız; Spor dışı yalnızca Cuma (4), Cumartesi (5), Pazar (6)
-            if city == "Bursa" and ev_date.weekday() not in (5, 6):
+            # - Bursa: Fenerbahçe maçları 7 gün sınırsız; diğer tüm etkinlikler yalnızca Cumartesi (5) ve Pazar (6)
+            combined_lower = _turkish_lower(f"{title} {summary} {venue}")
+            is_fenerbahce = any(kw in combined_lower for kw in _FENERBAHCE_KEYWORDS)
+
+            if city == "Bursa" and not is_fenerbahce and ev_date.weekday() not in (5, 6):
                 dropped["bursa_hafta_ici"] += 1
                 continue
             if (
                 city == "İstanbul Anadolu Yakası"
                 and category != "Spor"
+                and not is_fenerbahce
                 and ev_date.weekday() not in (4, 5, 6)
             ):
                 dropped["istanbul_hafta_ici_spor_disi"] += 1
@@ -434,21 +424,18 @@ def build_bulletin_context(
         "İstanbul Anadolu Yakası",
         "Sakarya",
         "Bursa",
-        AWAY_CITY_LABEL,
     )
     city_slugs_map: dict[str, str] = {
         "Kocaeli": "sehir-kocaeli",
         "İstanbul Anadolu Yakası": "sehir-istanbul-anadolu",
         "Sakarya": "sehir-sakarya",
         "Bursa": "sehir-bursa",
-        AWAY_CITY_LABEL: "sehir-deplasman",
     }
     city_subtitles: dict[str, str] = {
         "Kocaeli": "Haftanın 7 günü • Tüm dallar",
         "İstanbul Anadolu Yakası": "Spor: 7 gün • Diğer dallar: Cuma–Pazar",
         "Sakarya": "Haftanın 7 günü • Tüm dallar",
-        "Bursa": "Cumartesi–Pazar etkinlikleri",
-        AWAY_CITY_LABEL: "Takip edilen kulüplerin deplasman maçları",
+        "Bursa": "Cumartesi–Pazar (Fenerbahçe maçları: 7 gün)",
     }
 
     city_counts: dict[str, int] = {
@@ -467,9 +454,6 @@ def build_bulletin_context(
     by_city: list[CityGroup] = []
     for city_name in city_order:
         city_events = events_by_city.get(city_name, [])
-        # Deplasman yalnızca maç varsa gösterilir; ana 4 şehir her zaman listelenir
-        if city_name == AWAY_CITY_LABEL and not city_events:
-            continue
 
         cat_map: dict[str, list[ValidatedEvent]] = defaultdict(list)
         for ev in city_events:
@@ -497,7 +481,7 @@ def build_bulletin_context(
 
         by_city.append(
             CityGroup(
-                city="Deplasman Maçları" if city_name == AWAY_CITY_LABEL else city_name,
+                city=city_name,
                 slug=city_slugs_map[city_name],
                 subtitle=city_subtitles[city_name],
                 total_events=len(city_events),

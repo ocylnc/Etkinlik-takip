@@ -15,17 +15,14 @@ TEMPLATES_DIR = PROJECT_ROOT / "templates"
 DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "output"
 ISTANBUL_TZ = ZoneInfo("Europe/Istanbul")
 
-# Hedef bölgeler (kanonik isimler)
+# Hedef bölgeler (kanonik isimler — yalnızca bu 4 bölgede gerçekleşen etkinlikler alınır)
 TARGET_CITIES: tuple[str, ...] = (
     "Kocaeli",
     "Bursa",
     "İstanbul Anadolu Yakası",
     "Sakarya",
 )
-
-# Takip edilen kulüplerin deplasman maçları için izin verilen ek etiket
-AWAY_CITY_LABEL = "Deplasman"
-ALLOWED_CITIES: tuple[str, ...] = TARGET_CITIES + (AWAY_CITY_LABEL,)
+ALLOWED_CITIES: tuple[str, ...] = TARGET_CITIES
 
 # Kanonik etkinlik dalları (2. Bölüm sıralaması)
 CANONICAL_CATEGORIES: tuple[str, ...] = (

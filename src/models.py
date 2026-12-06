@@ -30,7 +30,6 @@ CityLiteral = Literal[
     "Bursa",
     "İstanbul Anadolu Yakası",
     "Sakarya",
-    "Deplasman",
 ]
 
 
@@ -47,7 +46,7 @@ class RawEventItem(BaseModel):
         description="Başlangıç saati (ör. '20:00', '19:00-22:00', tüm gün için 'Gün boyu' veya özet bilet kartında saat yazmıyorsa 'Bilet sayfasında')."
     )
     city: CityLiteral = Field(
-        description="Etkinlik bölgesi: 'Kocaeli', 'Bursa', 'İstanbul Anadolu Yakası', 'Sakarya' veya yalnızca Fenerbahçe/Kocaelispor/Sakaryaspor/Bursaspor deplasman maçları için 'Deplasman'."
+        description="Etkinlik bölgesi: yalnızca 'Kocaeli', 'Bursa', 'İstanbul Anadolu Yakası' veya 'Sakarya'."
     )
     venue: str = Field(
         description="Etkinliğin yapılacağı mekân, salon, stadyum veya üniversite kampüsü (ilçe veya deplasman şehir bilgisiyle)."

@@ -13,6 +13,7 @@ from src.mailer import send_bulletin_email
 from src.pdf_generator import generate_pdf
 from src.renderer import write_outputs
 from src.sample_data import build_sample_events
+from src.sports_feeds import collect_official_sports_feeds
 from src.validator import build_bulletin_context, validate_and_deduplicate
 
 
@@ -108,13 +109,15 @@ def run_pipeline(args: argparse.Namespace) -> int:
             args.use_gemini_search
             or os.getenv("USE_GEMINI_SEARCH", "").strip().lower() in ("1", "true", "yes")
         )
-        raw_events = collect_events_with_gemini(
+        direct_sports = collect_official_sports_feeds(start_date, end_date)
+        gemini_events = collect_events_with_gemini(
             api_key=settings.gemini_api_key,
             model=settings.gemini_model,
             start_date=start_date,
             end_date=end_date,
             use_gemini_search=use_gemini_search,
         )
+        raw_events = direct_sports + gemini_events
 
     validated_events = validate_and_deduplicate(
         raw_events,
