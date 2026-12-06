@@ -22,6 +22,7 @@ from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
 
+from src.academic_feeds import fetch_academic_baro_documents
 from src.config import CANONICAL_CATEGORIES, TARGET_CITIES
 from src.models import EventCollectionResponse, RawEventItem
 from src.web_collector import (
@@ -46,6 +47,7 @@ class SearchCluster:
     seed_urls: tuple[str, ...] = ()
     allow_away_matches: bool = False
     day_rule_hint: str = ""
+    include_academic_baro_docs: bool = False
 
 
 SEARCH_CLUSTERS: tuple[SearchCluster, ...] = (
@@ -230,22 +232,31 @@ SEARCH_CLUSTERS: tuple[SearchCluster, ...] = (
     SearchCluster(
         name="Akademik, İş Hukuku ve Çalışma Ekonomisi",
         focus=(
-            "İş hukuku, çalışma ekonomisi, insan kaynakları ve üniversite/baro bünyesindeki "
-            "sempozyum, panel, konferans, kongre, zirve ve çalıştaylar (Kocaeli Üni., Sakarya Üni., "
-            "Bursa Uludağ Üni., Marmara Üni., Kocaeli/Sakarya/Bursa/İstanbul Baroları)."
+            "Üniversitelerde YALNIZCA şu konulardaki sempozyum, panel, konferans, kongre, zirve ve "
+            "atölyeler: İş Hukuku, İnsan Hakları, Çalışma Ekonomisi, Çalışma Yaşamı, Sosyal Güvenlik (SGK), "
+            "İş Sağlığı ve Güvenliği (İSG), İnsan Kaynakları ve Arabuluculuk. "
+            "Kocaeli/Sakarya/Bursa Barolarında ise meslek içi hukuk eğitimleri, seminerler, atölyeler ve "
+            "konferanslar dahildir (kuruluş yıl dönümü kutlaması, balo, resepsiyon, genel kurul ve idari duyurular HARİÇ). "
+            "Tıp/sağlık farkındalığı, fen/mühendislik, konser ve genel üniversite duyurularını KESİNLİKLE alma. "
+            "Bir baro duyurusu içinde birden fazla tarih veya mekân (ör. İzmit ve Gebze ayrı oturumları) "
+            "geçiyorsa her oturumu ayrı etkinlik olarak çıkar."
         ),
-        sources="kocaeli.edu.tr, sakarya.edu.tr, uludag.edu.tr, marmara.edu.tr, bölge baroları, biletino.com.",
+        sources=(
+            "kocaeli.edu.tr/etkinlikler, etkinlik.sakarya.edu.tr, kocaelibarosu.org.tr/DuyuruArsivi, "
+            "sakaryabarosu.org.tr/etkinlikler, bursabarosu.org.tr/tr/duyurular, uludag.edu.tr, marmara.edu.tr."
+        ),
         allowed_categories=("Akademik / İş Hukuku",),
         query_templates=(
-            "iş hukuku sempozyum panel {month_year}",
-            "Kocaeli Üniversitesi sempozyum panel {month_year}",
-            "Sakarya Üniversitesi etkinlik konferans {month_year}",
-            "Kocaeli Barosu eğitim panel {month_year}",
+            "iş hukuku çalışma ekonomisi sempozyum panel {month_year}",
+            "insan hakları çalışma yaşamı panel sempozyum {month_year}",
+            "Kocaeli Üniversitesi iş hukuku çalışma ekonomisi {month_year}",
+            "Kocaeli Barosu eğitim seminer atölye {month_year}",
         ),
         day_rule_hint=(
             "Kocaeli ve Sakarya 7 gün sınırsız; İstanbul Anadolu Yakası yalnızca Cuma–Pazar; "
             "Bursa yalnızca Cumartesi–Pazar."
         ),
+        include_academic_baro_docs=True,
     ),
     # 9. Teknoloji / 3D Baskı / Drone & Bilim / Kültür-Sanat / Kahve
     SearchCluster(
@@ -366,6 +377,12 @@ def _prepare_free_web_payload(
         max_results_per_query=6,
         max_pages_to_fetch=max(8, len(cluster.seed_urls) + 4),
     )
+
+    if cluster.include_academic_baro_docs:
+        academic_docs = fetch_academic_baro_documents(start_date, end_date)
+        seen_urls = {d.url for d in academic_docs}
+        docs = academic_docs + [d for d in docs if d.url not in seen_urls]
+
     if not docs:
         return [], ""
 

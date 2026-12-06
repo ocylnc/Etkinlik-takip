@@ -7,6 +7,7 @@ import logging
 import sys
 from pathlib import Path
 
+from src.academic_feeds import collect_official_academic_feeds
 from src.collector import collect_events_with_gemini
 from src.config import Settings, now_istanbul
 from src.mailer import send_bulletin_email
@@ -110,6 +111,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             or os.getenv("USE_GEMINI_SEARCH", "").strip().lower() in ("1", "true", "yes")
         )
         direct_sports = collect_official_sports_feeds(start_date, end_date)
+        direct_academic = collect_official_academic_feeds(start_date, end_date)
         gemini_events = collect_events_with_gemini(
             api_key=settings.gemini_api_key,
             model=settings.gemini_model,
@@ -117,7 +119,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             end_date=end_date,
             use_gemini_search=use_gemini_search,
         )
-        raw_events = direct_sports + gemini_events
+        raw_events = direct_sports + direct_academic + gemini_events
 
     validated_events = validate_and_deduplicate(
         raw_events,

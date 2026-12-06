@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from src.academic_feeds import is_relevant_academic_event
 from src.config import (
     ALLOWED_CITIES,
     CANONICAL_CATEGORIES,
@@ -317,6 +318,20 @@ def validate_and_deduplicate(
                 and ev_date.weekday() not in (4, 5, 6)
             ):
                 dropped["istanbul_hafta_ici_spor_disi"] += 1
+                continue
+
+            # Akademik / İş Hukuku konu filtresi:
+            # - Barolardaki meslek içi hukuk eğitimleri kalır (kutlama/balo/idari duyuru hariç)
+            # - Üniversite ve diğer akademik etkinliklerde yalnızca İş Hukuku, İnsan Hakları,
+            #   Çalışma Ekonomisi, Çalışma Yaşamı, SGK, İSG, İnsan Kaynakları ve Arabuluculuk kalır.
+            if category == "Akademik / İş Hukuku" and not is_relevant_academic_event(
+                title=title,
+                summary=summary,
+                source_name=source_name,
+                source_url=source_url,
+                venue=venue,
+            ):
+                dropped["akademik_konu_disi"] += 1
                 continue
 
             if not is_valid_source_url(source_url):
